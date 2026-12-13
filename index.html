@@ -157,8 +157,22 @@
     /* The desk the judges sit behind. */
     .desk { height: 22px; background: var(--stage-floor); border-top: 2px solid #22345c; }
 
-    .stage-foot { display: flex; justify-content: center; padding: 14px 0 0; min-height: 52px; }
-    .skip { cursor: pointer; font: 700 14px var(--body); color: #fff; background: transparent; border: 2px solid #4a5d86; border-radius: 999px; padding: 8px 16px; }
+    .stage-foot { display: flex; justify-content: center; padding: 14px 0 16px; min-height: 52px; }
+    .skip {
+      cursor: pointer;
+      font: 700 14px var(--body);
+      color: #fff;
+      background: rgba(255, 255, 255, 0.08);
+      border: 2px solid #5a709e;
+      border-radius: 999px;
+      padding: 8px 20px;
+      transition: all 0.2s ease;
+    }
+    .skip:hover {
+      background: rgba(255, 255, 255, 0.2);
+      border-color: #fff;
+      transform: translateY(-1px);
+    }
 
     /* ---------- How the judges move ----------
        The pictures have named parts: av-body, av-head, av-eyes and two
@@ -250,6 +264,123 @@
       background: #fff; border: 2px solid #e2cf7d; border-radius: 10px; padding: 9px 12px;
     }
     .example-list button:hover { border-color: var(--ink); }
+
+    /* ---------- Recent scores ---------- */
+    .recent-scores {
+      margin-top: 48px;
+    }
+    .recent-scores-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .recent-scores-head h2 {
+      margin: 0;
+      font-family: var(--display);
+      font-weight: 800;
+      font-size: 28px;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+    .clear-btn {
+      cursor: pointer;
+      font: 700 14px var(--body);
+      color: var(--ink);
+      background: #ffffff;
+      border: 2px solid #ded6c6;
+      border-radius: 999px;
+      padding: 6px 18px;
+      transition: all 0.2s;
+    }
+    .clear-btn:hover {
+      border-color: var(--ink);
+      background: var(--paper);
+    }
+    .recent-scores-lede {
+      margin: 6px 0 20px;
+      font-size: 16px;
+      color: var(--muted);
+    }
+    .history-list {
+      display: grid;
+      gap: 14px;
+    }
+    .history-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      padding: 18px 24px;
+      background: #ffffff;
+      border: 2.5px solid var(--ink);
+      border-radius: 14px;
+      box-shadow: 5px 5px 0 var(--ink);
+      cursor: pointer;
+      transition: transform 0.15s, box-shadow 0.15s;
+      text-align: left;
+    }
+    .history-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 7px 7px 0 var(--ink);
+    }
+    .history-main {
+      flex: 1;
+      min-width: 0;
+    }
+    .history-text {
+      font-family: var(--display);
+      font-weight: 800;
+      font-size: 17px;
+      line-height: 1.35;
+      color: var(--ink);
+      margin: 0 0 6px;
+      word-break: break-word;
+    }
+    .history-judges {
+      font-size: 14px;
+      color: var(--muted);
+      margin: 0;
+      line-height: 1.4;
+    }
+    .history-score-badge {
+      display: inline-flex;
+      align-items: baseline;
+      justify-content: center;
+      flex-shrink: 0;
+      background: var(--gold);
+      color: var(--ink);
+      border: 2.5px solid var(--ink);
+      border-radius: 10px;
+      padding: 8px 16px;
+      font-family: var(--display);
+      font-weight: 800;
+      font-size: 28px;
+      line-height: 1;
+      letter-spacing: -0.03em;
+    }
+    .history-score-badge small {
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: 0;
+    }
+
+    @media (max-width: 520px) {
+      .history-card {
+        padding: 14px 16px;
+        gap: 12px;
+      }
+      .history-text {
+        font-size: 15px;
+      }
+      .history-score-badge {
+        font-size: 22px;
+        padding: 6px 12px;
+      }
+      .history-score-badge small {
+        font-size: 13px;
+      }
+    }
   </style>
 </head>
 <body>
@@ -303,7 +434,7 @@
       <div id="seats" class="seats"></div>
     </div>
     <div class="desk"></div>
-    <div class="stage-foot"><button id="skip" class="skip" type="button" hidden>Skip to the scores</button></div>
+    <div class="stage-foot"><button id="skip" class="skip" type="button">Skip to the scores</button></div>
   </section>
 
   <!-- The verdict comes last, because it comes from the scores above. -->
@@ -315,6 +446,16 @@
       </div>
       <div id="verdict-number" class="ticket-score"><span id="verdict-score"></span><small>/10</small></div>
     </div>
+  </section>
+
+  <!-- Recent scores -->
+  <section id="recent-scores-section" class="wrap recent-scores" hidden>
+    <div class="recent-scores-head">
+      <h2>Recent scores</h2>
+      <button id="clear-history" class="clear-btn" type="button">Clear</button>
+    </div>
+    <p class="recent-scores-lede">Click any past answer to load it back in and rewrite it.</p>
+    <div id="history-list" class="history-list"></div>
   </section>
 
   <footer>
@@ -697,12 +838,26 @@
     }
 
     skipBtn.addEventListener('click', () => {
-      skipping = true;
-      if (canSpeak) speechSynthesis.cancel();
-      for (const stop of [...stopNow]) stop();
+      if (verdictEl && !verdictEl.hidden) {
+        verdictEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      if (sendBtn.disabled) {
+        skipping = true;
+        if (canSpeak) speechSynthesis.cancel();
+        for (const stop of [...stopNow]) stop();
+        return;
+      }
+      const submission = box.value.trim();
+      if (!submission) {
+        showError('Type something in the box first, or pick one of the sample prompts above!');
+        box.focus();
+        return;
+      }
+      askThePanel({ skipSpeaking: true });
     });
 
-    async function askThePanel() {
+    async function askThePanel(options = {}) {
       const submission = box.value.trim();
       if (!submission) {
         showError('Type something in the box first.');
@@ -710,11 +865,11 @@
       }
 
       if (canSpeak) speechSynthesis.cancel();
-      skipping = false;
+      skipping = Boolean(options.skipSpeaking);
       showError('');
       clearStage();
       sendBtn.disabled = true;
-      sendBtn.textContent = 'The judges are thinking...';
+      sendBtn.textContent = skipping ? 'Calculating scores...' : 'The judges are thinking...';
       onAir.classList.add('live');
       thinking();
       stage.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -734,8 +889,10 @@
         if (!res.ok) throw new Error(data.error || 'Something went wrong.');
 
         sendBtn.textContent = 'The panel is speaking...';
-        skipBtn.hidden = false;
         await performAnswer(data);
+        if (data.status === 'scored' && data.verdict && data.verdict.score !== null) {
+          saveRecentScore(submission, data);
+        }
       } catch (err) {
         clearStage();
         const offline = err instanceof TypeError; // fetch could not reach anything at all
@@ -743,7 +900,6 @@
           ? 'There is no server running behind this page, so there is nobody to ask. Start it with the command in the README.'
           : err.message);
       } finally {
-        skipBtn.hidden = true;
         sendBtn.disabled = false;
         sendBtn.textContent = BUTTON_WORDS;
         onAir.classList.remove('live');
@@ -839,6 +995,110 @@
     box.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) askThePanel();
     });
+
+    // ---------- Recent scores state & handling ----------
+    const DEFAULT_HISTORY = [
+      {
+        submission: "Palmer should start ahead of Foden. He has more goal involvements and he is the GOAT",
+        score: 5.7,
+        judgesText: "The Pundit: 5 · The Analyst: 5 · The Supporter: 7",
+        topicId: "soccer"
+      },
+      {
+        submission: "Palmer should start ahead of Foden. He has more goal involvements this season and he takes the set pieces.",
+        score: 9,
+        judgesText: "The Pundit: 9 · The Analyst: 9 · The Supporter: 9",
+        topicId: "soccer"
+      }
+    ];
+
+    function getRecentScores() {
+      try {
+        const raw = localStorage.getItem('recent_scores');
+        if (raw === null) {
+          localStorage.setItem('recent_scores', JSON.stringify(DEFAULT_HISTORY));
+          return DEFAULT_HISTORY;
+        }
+        return JSON.parse(raw);
+      } catch {
+        return [];
+      }
+    }
+
+    function saveRecentScore(submission, data) {
+      try {
+        const history = getRecentScores();
+        const filtered = history.filter((h) => h.submission !== submission);
+        const judgesText = data.results.map((r) => `${r.judge}: ${r.score ?? '-'}`).join(' · ');
+        filtered.unshift({
+          submission,
+          score: data.verdict.score,
+          judgesText,
+          topicId: currentTopicId || 'soccer',
+          timestamp: Date.now()
+        });
+        const kept = filtered.slice(0, 10);
+        localStorage.setItem('recent_scores', JSON.stringify(kept));
+        renderRecentScores();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function renderRecentScores() {
+      const section = document.getElementById('recent-scores-section');
+      const list = document.getElementById('history-list');
+      const scores = getRecentScores();
+      if (!scores.length) {
+        section.hidden = true;
+        list.innerHTML = '';
+        return;
+      }
+      list.innerHTML = '';
+      scores.forEach((item) => {
+        const card = make('div', 'history-card');
+        card.setAttribute('role', 'button');
+        card.setAttribute('tabindex', '0');
+
+        const main = make('div', 'history-main');
+        const text = make('p', 'history-text', item.submission);
+        const judges = make('p', 'history-judges', item.judgesText);
+        main.append(text, judges);
+
+        const badge = make('div', 'history-score-badge');
+        const num = make('span', '', String(item.score));
+        const denom = make('small', '', '/10');
+        badge.append(num, denom);
+
+        card.append(main, badge);
+
+        const clickHandler = () => {
+          box.value = item.submission;
+          showError('');
+          box.focus();
+          document.getElementById('cue-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        };
+        card.addEventListener('click', clickHandler);
+        card.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            clickHandler();
+          }
+        });
+
+        list.appendChild(card);
+      });
+      section.hidden = false;
+    }
+
+    document.getElementById('clear-history').addEventListener('click', () => {
+      try {
+        localStorage.setItem('recent_scores', JSON.stringify([]));
+      } catch {}
+      renderRecentScores();
+    });
+
+    renderRecentScores();
   </script>
 </body>
 </html>

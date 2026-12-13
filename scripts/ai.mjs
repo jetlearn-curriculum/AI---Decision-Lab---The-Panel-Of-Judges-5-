@@ -49,16 +49,25 @@ async function askOnce(prompt, key) {
 }
 
 export async function askAI(prompt) {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) {
-    throw new Error('The GEMINI_API_KEY secret is missing, so the judges cannot think. See the README.');
+  // Use GEMINI_API_KEY_2 / GEMINI_API_KEY2 first, falling back to GEMINI_API_KEY
+  const keys = [
+    process.env.GEMINI_API_KEY_2,
+    process.env.GEMINI_API_KEY2,
+    process.env.GEMINI_API_KEY,
+  ].filter(Boolean);
+
+  if (!keys.length) {
+    throw new Error('The GEMINI_API_KEY or GEMINI_API_KEY_2 secret is missing, so the judges cannot think. See the README.');
   }
 
   // A busy AI often frees up a moment later, so try three times, waiting
-  // a little longer each time, before giving up.
+  // a little longer each time, before giving up. When multiple keys are present,
+  // rotate between them on busy/429.
   const waits = [0, 3000, 8000];
-  for (const wait of waits) {
+  for (let i = 0; i < waits.length; i++) {
+    const wait = waits[i];
     if (wait) await sleep(wait);
+    const key = keys[i % keys.length];
     const answer = await askOnce(prompt, key);
     if (!answer.busy) return answer.text;
   }

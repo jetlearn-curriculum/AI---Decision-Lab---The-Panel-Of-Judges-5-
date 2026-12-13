@@ -35,6 +35,10 @@ const CONFIG_PATH = process.argv[2] || process.env.CONFIG_PATH || 'config.json';
 const PUBLIC_FILES = {
   '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
   '/index.html': { file: 'index.html', type: 'text/html; charset=utf-8' },
+  '/docs': { file: 'docs/index.html', type: 'text/html; charset=utf-8' },
+  '/docs/': { file: 'docs/index.html', type: 'text/html; charset=utf-8' },
+  '/docs/index.html': { file: 'docs/index.html', type: 'text/html; charset=utf-8' },
+  '/docs/demo.json': { file: 'docs/demo.json', type: 'application/json; charset=utf-8' },
   // Whichever topic is running, the page asks for it by the same name, so
   // the page never needs to know which file it came from.
   '/config.json': { file: CONFIG_PATH, type: 'application/json; charset=utf-8' },
@@ -173,7 +177,7 @@ const server = createServer(async (req, res) => {
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`The judges are ready at http://0.0.0.0:${PORT} (topic file: ${CONFIG_PATH})`);
-  if (!process.env.GEMINI_API_KEY) {
-    console.log('Warning: no GEMINI_API_KEY found. The page will load, but the judges cannot score anything yet.');
+  if (!process.env.GEMINI_API_KEY && !process.env.GEMINI_API_KEY_2 && !process.env.GEMINI_API_KEY2) {
+    console.log('Warning: no GEMINI_API_KEY or GEMINI_API_KEY_2 found. The page will load, but the judges cannot score anything yet.');
   }
 });
