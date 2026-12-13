@@ -814,24 +814,65 @@
     // Everything about the topic comes from config.json: the name, the
     // words at the top, even the example in the box, and the judges on the
     // stage. Switch config file and the whole page changes with it.
-    fetch('./api/topics', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((data) => {
-        allTopics = data.topics || [];
-        const initial = allTopics.find((t) => t.id === currentTopicId)
-          || allTopics.find((t) => t.id === data.defaultTopic)
-          || allTopics[0];
-        if (!initial) return;
-        currentTopicId = initial.id;
-        applyConfig(initial.config);
-        renderTopicPanel();
-      })
-      .catch(() => {
-        fetch('./config.json', { cache: 'no-store' })
-          .then((r) => r.json())
-          .then(applyConfig)
-          .catch(() => { /* the page still works with the plain words already on it */ });
-      });
+    async function loadStaticDemo() {
+      const demo = await fetch('./demo.json', { cache: 'no-store' }).then(r => r.json());
+      const topics = demo.topics.map(t => ({ id: t.id, config: t.config, examples: t.samples.map(s => s.submission) }));
+      return { defaultTopic: 'soccer', topics, demo };
+    }
+
+    loadStaticDemo().then((data) => {
+      window._demoData = data.demo;
+      allTopics = data.topics || [];
+      const initial = allTopics.find((t) => t.id === currentTopicId)
+        || allTopics.find((t) => t.id === data.defaultTopic)
+        || allTopics[0];
+      if (!initial) return;
+      currentTopicId = initial.id;
+      applyConfig(initial.config);
+      renderTopicPanel();
+    }).catch(() => {
+      fetch('./api/topics', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : Promise.reject()))
+        .then((data) => {
+          allTopics = data.topics || [];
+          const initial = allTopics.find((t) => t.id === currentTopicId)
+            || allTopics.find((t) => t.id === data.defaultTopic)
+            || allTopics[0];
+          if (!initial) return;
+          currentTopicId = initial.id;
+          applyConfig(initial.config);
+          renderTopicPanel();
+        })
+        .catch(() => {
+          fetch('./config.json', { cache: 'no-store' })
+            .then((r) => r.json())
+            .then(applyConfig)
+            .catch(() => { /* the page still works with the plain words already on it */ });
+        });
+    });
+
+    // Override fetch on static hosts (like GitHub Pages) to handle /api/topics and /api/judge using demo.json
+    const realFetch = window.fetch.bind(window);
+    window.fetch = async (url, options) => {
+      const u = String(url);
+      if (u.includes('api/topics') && window._demoData) {
+        const topics = window._demoData.topics.map(t => ({ id: t.id, config: t.config, examples: t.samples.map(s => s.submission) }));
+        return new Response(JSON.stringify({ defaultTopic: 'soccer', topics }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (u.includes('api/judge') && window._demoData) {
+        const body = JSON.parse(options.body || '{}');
+        const activeTopicId = body.topic || currentTopicId || 'soccer';
+        const topicObj = window._demoData.topics.find(t => t.id === activeTopicId) || window._demoData.topics[0];
+        const sent = String(body.submission || '').trim();
+        const hit = topicObj.samples.find((s) => s.submission === sent);
+        await new Promise((r) => setTimeout(r, 1000));
+        if (!hit) {
+          return new Response(JSON.stringify({ error: 'This example site replays recorded answers from the AI judges. Try clicking one of the sample prompt buttons above!' }), { status: 400, headers: { 'content-type': 'application/json' } });
+        }
+        return new Response(JSON.stringify(hit.response), { status: hit.status, headers: { 'content-type': 'application/json' } });
+      }
+      return realFetch(url, options);
+    };
 
     sendBtn.addEventListener('click', askThePanel);
     // Ctrl+Enter (or Cmd+Enter on a Mac) sends it, so a fast typer never has
