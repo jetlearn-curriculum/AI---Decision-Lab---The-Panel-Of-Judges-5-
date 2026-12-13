@@ -40,6 +40,40 @@ const PUBLIC_FILES = {
   '/config.json': { file: CONFIG_PATH, type: 'application/json; charset=utf-8' },
 };
 
+const TOPICS = {
+  soccer: 'config.json',
+  musicals: 'config.musicals.json',
+  inventions: 'config.inventions.json',
+};
+
+const TOPIC_EXAMPLES = {
+  soccer: [
+    'Palmer should start ahead of Foden. He has more goal involvements this season and he takes the set pieces.',
+    'Haaland',
+    'Who should start up front for England?',
+    'Rate my mate Josh out of ten.',
+  ],
+  musicals: [
+    'Defying Gravity is the best song because of how the key change lands exactly when she decides to stop apologising.',
+    'Hamilton is good.',
+    'Palmer should start ahead of Foden.',
+  ],
+  inventions: [
+    'A backpack that weighs itself and warns you before it hurts your back, for school kids carrying too many books.',
+    'A machine that reads your mind so you never have to type.',
+    'An umbrella.',
+  ],
+};
+
+function configPathFor(topic) {
+  return (topic && TOPICS[topic]) || CONFIG_PATH;
+}
+
+function defaultTopicId() {
+  const entry = Object.entries(TOPICS).find(([, file]) => file === CONFIG_PATH);
+  return entry ? entry[0] : 'soccer';
+}
+
 // Nobody needs to send more than this. It stops someone from pasting a whole
 // book in and keeping the server busy.
 const MAX_BODY_BYTES = 20000;
@@ -64,19 +98,34 @@ async function readBody(req) {
 
 // The config is read fresh every time, so a learner who changes config.json
 // sees the change on the next button press without restarting anything.
-async function loadConfig() {
-  return JSON.parse(await readFile(CONFIG_PATH, 'utf8'));
+async function loadConfig(topic) {
+  return JSON.parse(await readFile(configPathFor(topic), 'utf8'));
 }
 
 const server = createServer(async (req, res) => {
-  const path = new URL(req.url, 'http://localhost').pathname;
+  const url = new URL(req.url, 'http://localhost');
+  const path = url.pathname;
 
   if (req.method === 'POST' && path === '/api/judge') {
     try {
-      const { submission } = JSON.parse(await readBody(req));
+      const ip = req.socket.remoteAddress || 'local';
+      const now = Date.now();
+      global._lastRequestTime = global._lastRequestTime || new Map();
+      const last = global._lastRequestTime.get(ip) || 0;
+      if (now - last < 4000) {
+        return sendJSON(res, 429, { error: 'Slow down! Please wait a few seconds between tries.' });
+      }
+      global._lastRequestTime.set(ip, now);
+
+      const bodyText = await readBody(req);
+      if (bodyText.length > 500) {
+        return sendJSON(res, 400, { error: 'That is too long for the judges to read in one go. Keep it under 500 characters.' });
+      }
+
+      const { submission, topic } = JSON.parse(bodyText);
       const text = String(submission || '').trim();
       if (!text) return sendJSON(res, 400, { error: 'Type something in the box first.' });
-      const result = await runPanel(await loadConfig(), text);
+      const result = await runPanel(await loadConfig(topic), text);
       return sendJSON(res, 200, result);
     } catch (err) {
       // The full detail goes in the terminal for whoever is running the
@@ -84,6 +133,21 @@ const server = createServer(async (req, res) => {
       console.error(err);
       return sendJSON(res, 500, { error: err.message });
     }
+  }
+
+  if (req.method === 'GET' && path === '/api/topics') {
+    const topics = await Promise.all(
+      Object.entries(TOPICS).map(async ([id, file]) => {
+        const config = JSON.parse(await readFile(file, 'utf8'));
+        return { id, config, examples: TOPIC_EXAMPLES[id] || [] };
+      })
+    );
+    return sendJSON(res, 200, { defaultTopic: defaultTopicId(), topics });
+  }
+
+  if (req.method === 'GET' && path === '/config.json') {
+    const topic = url.searchParams.get('topic');
+    return send(res, 200, 'application/json; charset=utf-8', await readFile(configPathFor(topic)));
   }
 
   const page = PUBLIC_FILES[path];
@@ -107,8 +171,8 @@ const server = createServer(async (req, res) => {
   send(res, 404, 'text/plain; charset=utf-8', 'Not found');
 });
 
-server.listen(PORT, () => {
-  console.log(`The judges are ready at http://localhost:${PORT} (topic file: ${CONFIG_PATH})`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`The judges are ready at http://0.0.0.0:${PORT} (topic file: ${CONFIG_PATH})`);
   if (!process.env.GEMINI_API_KEY) {
     console.log('Warning: no GEMINI_API_KEY found. The page will load, but the judges cannot score anything yet.');
   }

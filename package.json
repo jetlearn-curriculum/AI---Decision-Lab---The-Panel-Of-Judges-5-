@@ -1,0 +1,13 @@
+{
+  "name": "ai-architects-judges",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/server.mjs",
+    "start": "node scripts/server.mjs",
+    "build": "node --check scripts/server.mjs && node --check scripts/panel.mjs && node --check scripts/judge.mjs && node --check scripts/ai.mjs && node --check scripts/run-tests.mjs",
+    "lint": "node --check scripts/server.mjs && node --check scripts/panel.mjs && node --check scripts/judge.mjs && node --check scripts/ai.mjs && node --check scripts/run-tests.mjs",
+    "test": "node scripts/run-tests.mjs"
+  }
+}

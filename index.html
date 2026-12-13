@@ -230,6 +230,26 @@
     @media (prefers-reduced-motion: reduce) {
       .figure *, .seat, .scorecard, .ticket { animation: none !important; }
     }
+
+    /* ---------- Topic & examples box ---------- */
+    .topic-panel {
+      margin: 28px 0 -8px; padding: 16px 18px; background: #fff4c2;
+      border: 2px solid var(--ink); border-radius: 14px; font-size: 15px; line-height: 1.45;
+    }
+    .topic-panel p { margin: 0; }
+    .topic-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+    .topic-row span { font-weight: 700; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; margin-right: 4px; }
+    .topic-btn {
+      cursor: pointer; padding: 5px 12px; border: 2px solid var(--ink); border-radius: 999px;
+      font: 700 14px var(--body); background: #fff; color: var(--ink);
+    }
+    .topic-btn.on { background: var(--ink); color: #fff; }
+    .example-list { display: grid; gap: 8px; margin-top: 12px; }
+    .example-list button {
+      cursor: pointer; text-align: left; font: 15px/1.4 var(--body); color: var(--ink);
+      background: #fff; border: 2px solid #e2cf7d; border-radius: 10px; padding: 9px 12px;
+    }
+    .example-list button:hover { border-color: var(--ink); }
   </style>
 </head>
 <body>
@@ -259,6 +279,11 @@
   <!-- The box. What gets typed here is sent to the server, never
        straight to the AI, because only the server has the key. -->
   <section class="wrap">
+    <div id="topic-panel" class="topic-panel" hidden>
+      <p><strong>Pick a topic and an example</strong>, or type your own below, then press the black button.</p>
+      <div id="topic-row" class="topic-row"><span>Topic</span></div>
+      <div id="example-list" class="example-list"></div>
+    </div>
     <div id="cue-card" class="cue">
       <label for="submission" class="cue-label">Send in <span id="submission-label">something to judge</span></label>
       <textarea id="submission" rows="3" placeholder=""></textarea>
@@ -325,8 +350,11 @@
     // One seat per judge: a speech bubble, the judge's picture, and a name
     // plate on the desk. They are found again later by the judge's name.
     const seats = {};
+    let currentTopicId = new URLSearchParams(location.search).get('topic') || '';
+    let allTopics = [];
 
     function buildSeats(judges) {
+      for (const k of Object.keys(seats)) delete seats[k];
       seatsEl.innerHTML = '';
       seatsEl.style.setProperty('--count', judges.length);
       seatsEl.classList.toggle('solo', judges.length === 1);
@@ -695,7 +723,7 @@
         const res = await fetch('./api/judge', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ submission }),
+          body: JSON.stringify({ submission, topic: currentTopicId || undefined }),
         });
         // A page opened straight from a file, or from GitHub Pages, has no
         // server behind it. Say that plainly rather than showing an error code.
@@ -722,24 +750,88 @@
       }
     }
 
+    function applyConfig(config) {
+      const title = config.title || config.topic;
+      document.title = title;
+      for (const id of ['brand-title', 'title', 'footer-title']) {
+        document.getElementById(id).textContent = title;
+      }
+      if (config.intro) document.getElementById('intro').textContent = config.intro;
+      if (config.tip) document.getElementById('tip').textContent = config.tip;
+      document.getElementById('submission-label').textContent = config.submission;
+      box.placeholder = config.placeholder || '';
+      buildSeats(config.judges);
+    }
+
+    function renderTopicPanel() {
+      const panel = document.getElementById('topic-panel');
+      const row = document.getElementById('topic-row');
+      const list = document.getElementById('example-list');
+      const active = allTopics.find((t) => t.id === currentTopicId) || allTopics[0];
+      if (!active) return;
+
+      row.innerHTML = '';
+      row.appendChild(make('span', '', 'Topic'));
+      for (const t of allTopics) {
+        const btn = make('button', t.id === active.id ? 'topic-btn on' : 'topic-btn', t.config.topic);
+        btn.type = 'button';
+        btn.addEventListener('click', () => selectTopic(t.id));
+        row.appendChild(btn);
+      }
+
+      list.innerHTML = '';
+      for (const example of active.examples || []) {
+        const btn = make('button', '', example);
+        btn.type = 'button';
+        btn.addEventListener('click', () => {
+          box.value = example;
+          showError('');
+          box.focus();
+        });
+        list.appendChild(btn);
+      }
+      panel.hidden = false;
+    }
+
+    function selectTopic(topicId) {
+      if (sendBtn.disabled) return;
+      const chosen = allTopics.find((t) => t.id === topicId);
+      if (!chosen || chosen.id === currentTopicId) return;
+      if (canSpeak) speechSynthesis.cancel();
+      skipping = true;
+      for (const stop of [...stopNow]) stop();
+      currentTopicId = chosen.id;
+      const url = new URL(location.href);
+      url.searchParams.set('topic', chosen.id);
+      history.replaceState(null, '', url);
+      showError('');
+      box.value = '';
+      clearStage();
+      applyConfig(chosen.config);
+      renderTopicPanel();
+    }
+
     // Everything about the topic comes from config.json: the name, the
     // words at the top, even the example in the box, and the judges on the
     // stage. Switch config file and the whole page changes with it.
-    fetch('./config.json', { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((config) => {
-        const title = config.title || config.topic;
-        document.title = title;
-        for (const id of ['brand-title', 'title', 'footer-title']) {
-          document.getElementById(id).textContent = title;
-        }
-        if (config.intro) document.getElementById('intro').textContent = config.intro;
-        if (config.tip) document.getElementById('tip').textContent = config.tip;
-        document.getElementById('submission-label').textContent = config.submission;
-        box.placeholder = config.placeholder || '';
-        buildSeats(config.judges);
+    fetch('./api/topics', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((data) => {
+        allTopics = data.topics || [];
+        const initial = allTopics.find((t) => t.id === currentTopicId)
+          || allTopics.find((t) => t.id === data.defaultTopic)
+          || allTopics[0];
+        if (!initial) return;
+        currentTopicId = initial.id;
+        applyConfig(initial.config);
+        renderTopicPanel();
       })
-      .catch(() => { /* the page still works with the plain words already on it */ });
+      .catch(() => {
+        fetch('./config.json', { cache: 'no-store' })
+          .then((r) => r.json())
+          .then(applyConfig)
+          .catch(() => { /* the page still works with the plain words already on it */ });
+      });
 
     sendBtn.addEventListener('click', askThePanel);
     // Ctrl+Enter (or Cmd+Enter on a Mac) sends it, so a fast typer never has

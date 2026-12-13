@@ -140,5 +140,15 @@ export async function runPanel(config, submission) {
   const scored = results.filter((r) => !r.wantsMore);
   const result = verdict(config.verdict, scored.map((r) => r.score));
   if (askers.length) result.why += ` ${askers.length} judge wanted more, so that judge is left out.`;
+  
+  if (scored.length > 1) {
+    const sorted = [...scored].sort((a, b) => b.score - a.score);
+    const highest = sorted[0];
+    const lowest = sorted[sorted.length - 1];
+    if (highest.score - lowest.score >= 3) {
+      result.why += ` Big split: ${highest.judge} loved it (${highest.score}), while ${lowest.judge} was harsh (${lowest.score}).`;
+    }
+  }
+
   return { status: 'scored', results, verdict: result };
 }

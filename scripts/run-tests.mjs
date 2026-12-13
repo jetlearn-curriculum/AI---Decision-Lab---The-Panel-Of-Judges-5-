@@ -106,9 +106,11 @@ async function main() {
         const result = check(test, answer);
         if (result.landed) landed++;
         const scores = answer.results.map((r) => `${r.judge} ${r.score ?? '-'}`).join(', ');
+        const judgeDetails = answer.results.map((r) => `          - ${r.judge}: score=${r.score ?? 'none'} reason="${r.reason}"`).join('\n');
         line = `${result.landed ? 'LANDED' : 'MISSED'}  ${test.submission}\n`
           + `        verdict ${answer.verdict.score ?? 'none'} (${scores || 'no judges asked'})\n`
-          + `        ${result.why}`;
+          + `        ${result.why}\n`
+          + `${judgeDetails}`;
       } catch (err) {
         line = `ERROR   ${test.submission}\n        ${err.message}`;
       }
