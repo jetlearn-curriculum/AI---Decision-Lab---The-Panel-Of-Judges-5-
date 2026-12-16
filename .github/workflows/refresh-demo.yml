@@ -1,0 +1,48 @@
+name: Refresh Static Demo (Optional API Key)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-demo:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+
+      - name: Check for Gemini API Key secret
+        id: key_check
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ] && [ -z "$GEMINI_API_KEY_2" ]; then
+            echo "No GEMINI_API_KEY or GEMINI_API_KEY_2 secret configured in GitHub repository settings."
+            exit 1
+          fi
+
+      - name: Re-record AI judge answers into docs/demo.json
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+        run: node scripts/record-demo.mjs
+
+      - name: Commit updated demo.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/demo.json
+          if git diff --staged --quiet; then
+            echo "No changes to docs/demo.json"
+          else
+            git commit -m "chore: refresh recorded demo answers via Gemini API"
+            git push
+          fi

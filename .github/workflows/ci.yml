@@ -28,3 +28,14 @@ jobs:
 
     - name: Lint and check syntax
       run: npm run lint
+
+    - name: Run live judge benchmark tests (when API key secret is set)
+      env:
+        GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+      run: |
+        if [ -n "$GEMINI_API_KEY" ] || [ -n "$GEMINI_API_KEY_2" ]; then
+          npm test
+        else
+          echo "Skipping live AI tests (no GEMINI_API_KEY or GEMINI_API_KEY_2 secret set)."
+        fi

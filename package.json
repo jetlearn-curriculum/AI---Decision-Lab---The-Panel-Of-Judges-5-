@@ -6,8 +6,9 @@
   "scripts": {
     "dev": "node scripts/server.mjs",
     "start": "node scripts/server.mjs",
-    "build": "node --check scripts/server.mjs && node --check scripts/panel.mjs && node --check scripts/judge.mjs && node --check scripts/ai.mjs && node --check scripts/run-tests.mjs",
-    "lint": "node --check scripts/server.mjs && node --check scripts/panel.mjs && node --check scripts/judge.mjs && node --check scripts/ai.mjs && node --check scripts/run-tests.mjs",
-    "test": "node scripts/run-tests.mjs"
+    "build": "node --check scripts/server.mjs && node --check scripts/panel.mjs && node --check scripts/judge.mjs && node --check scripts/ai.mjs && node --check scripts/run-tests.mjs && node --check scripts/record-demo.mjs",
+    "lint": "node --check scripts/server.mjs && node --check scripts/panel.mjs && node --check scripts/judge.mjs && node --check scripts/ai.mjs && node --check scripts/run-tests.mjs && node --check scripts/record-demo.mjs",
+    "test": "node scripts/run-tests.mjs",
+    "record-demo": "node scripts/record-demo.mjs"
   }
 }

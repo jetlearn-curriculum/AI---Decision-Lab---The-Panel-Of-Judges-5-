@@ -572,6 +572,7 @@
     voicesBtn.addEventListener('click', () => {
       voicesOn = !voicesOn;
       if (!voicesOn && canSpeak) speechSynthesis.cancel();
+      if (voicesOn) unlockSpeech();
       try { localStorage.setItem('voices', voicesOn ? 'on' : 'off'); } catch {}
       showVoiceButton();
     });
@@ -580,21 +581,22 @@
     // Some computers come with joke voices (Zarvox, Bubbles, Bad News...)
     // and old robotic ones. Never pick those.
     const SILLY_VOICES = /albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|ralph|kathy|grandma|grandpa|eddy|flo|reed|rocko|sandy|shelley/i;
+    const brokenVoices = new Set();
 
-    // Higher is better. Online and "natural" voices sound the most human.
+    // Higher is better. Local OS voices are fast and reliable; natural/neural voices sound best.
     function voiceQuality(v) {
       let q = 0;
+      if (v.localService) q += 4;
       if (/natural|neural|online/i.test(v.name)) q += 6;
-      if (/google/i.test(v.name)) q += 5;
       if (/premium|enhanced|siri/i.test(v.name)) q += 4;
-      if (/samantha|daniel|karen|moira|tessa|alex|ava|evan|zoe|serena|oliver|allison|susan|tom|aaron|nicky|martha|arthur/i.test(v.name)) q += 3;
-      if (!v.localService) q += 1;
+      if (/google/i.test(v.name)) q += 3;
+      if (/samantha|daniel|karen|moira|tessa|alex|ava|evan|zoe|serena|oliver|allison|susan|tom|aaron|nicky|martha|arthur|rishi/i.test(v.name)) q += 3;
       return q;
     }
 
     // Voices that sound male or female, so a judge can ask for one.
-    const MALE_VOICES = /\bmale\b|daniel|rishi|alex|aaron|arthur|evan|tom|oliver|guy|ryan|william|christopher|eric|james|brian|george|liam|reed|rocko|eddy|grandpa|fred|ralph|junior/i;
-    const FEMALE_VOICES = /female|samantha|karen|moira|tessa|serena|martha|ava|allison|susan|zoe|nicky|kate|victoria|catherine|fiona|veena|sonia|natasha|aria|jenny|libby|google us english/i;
+    const MALE_VOICES = /\bmale\b|daniel|rishi|alex|aaron|arthur|evan|tom|oliver|guy|ryan|william|christopher|eric|james|brian|george|liam|reed|rocko|eddy|grandpa|fred|ralph|junior|mark|david/i;
+    const FEMALE_VOICES = /female|samantha|karen|moira|tessa|serena|martha|ava|allison|susan|zoe|nicky|kate|victoria|catherine|fiona|veena|sonia|natasha|aria|jenny|libby|zira|google us english/i;
     function soundsLike(v, gender) {
       if (gender === 'male') return MALE_VOICES.test(v.name) && !/female/i.test(v.name);
       if (gender === 'female') return FEMALE_VOICES.test(v.name);
@@ -608,9 +610,11 @@
 
     function loadVoices() {
       if (!canSpeak) return;
-      goodVoices = speechSynthesis.getVoices()
-        .filter((v) => /^en[-_]/i.test(v.lang) && !SILLY_VOICES.test(v.name))
+      const all = speechSynthesis.getVoices().filter((v) => !brokenVoices.has(v.voiceURI || v.name));
+      const english = all.filter((v) => /^en(?:[-_]|$)/i.test(v.lang) && !SILLY_VOICES.test(v.name));
+      goodVoices = (english.length ? english : all.filter((v) => !SILLY_VOICES.test(v.name)))
         .sort((a, b) => voiceQuality(b) - voiceQuality(a));
+      if (!goodVoices.length) goodVoices = all;
       voiceFor.clear();
       const used = new Set();
       for (const seat of Object.values(seats)) {
@@ -628,7 +632,26 @@
         if (pick) { voiceFor.set(seat, pick); used.add(pick); }
       }
     }
-    if (canSpeak) speechSynthesis.addEventListener('voiceschanged', loadVoices);
+    if (canSpeak) {
+      loadVoices();
+      speechSynthesis.addEventListener('voiceschanged', loadVoices);
+    }
+
+    let speechUnlocked = false;
+    function unlockSpeech() {
+      if (!canSpeak || !voicesOn) return;
+      try {
+        loadVoices();
+        if (speechSynthesis.paused) speechSynthesis.resume();
+        if (!speechUnlocked) {
+          const primer = new SpeechSynthesisUtterance(' ');
+          primer.volume = 0;
+          primer.rate = 10;
+          speechSynthesis.speak(primer);
+          speechUnlocked = true;
+        }
+      } catch {}
+    }
 
     // Things to stop at once if someone presses Skip.
     let skipping = false;
@@ -668,11 +691,16 @@
       return new Promise((resolve) => {
         let finished = false;
         let typing;
+        let safety;
+        let startWatchdog;
+        let keepalive;
         const done = () => {
           if (finished) return;
           finished = true;
           clearInterval(typing);
+          clearInterval(keepalive);
           clearTimeout(safety);
+          clearTimeout(startWatchdog);
           stopNow.delete(done);
           stopMouth(seat);
           show(words.length);
@@ -680,37 +708,97 @@
         };
         stopNow.add(done);
 
-        // Without a voice: type the words at reading speed.
-        if (!voicesOn || !canSpeak || !voiceFor.get(seat)) {
+        const fallbackType = () => {
+          if (finished) return;
+          clearInterval(typing);
+          clearInterval(keepalive);
+          clearTimeout(startWatchdog);
+          clearTimeout(safety);
           startMouth(seat);
           typing = setInterval(() => (shown >= words.length ? done() : show(shown + 1)), 170);
-          var safety = setTimeout(done, 400 + words.length * 200);
+          safety = setTimeout(done, 400 + words.length * 200);
+        };
+
+        // Without a voice: type the words at reading speed.
+        if (!voicesOn || !canSpeak) {
+          fallbackType();
           return;
         }
 
-        const style = seat.judge.voice || {};
-        const line = new SpeechSynthesisUtterance(sentence);
-        line.voice = voiceFor.get(seat);
-        line.lang = line.voice.lang;
-        line.pitch = style.pitch || [0.95, 1.0, 1.08][seat.index % 3];
-        line.rate = style.rate || [1.05, 0.97, 1.1][seat.index % 3];
+        if (!voiceFor.get(seat)) loadVoices();
 
-        // Some voices say exactly which word they are on. Others do not, so
-        // the words also move along by time, at the voice's speed.
-        line.onboundary = (e) => {
-          if (e.name && e.name !== 'word') return;
-          show(sentence.slice(0, e.charIndex).split(/\s+/).filter(Boolean).length + 1);
+        const speakAttempt = (useDefaultVoice) => {
+          if (finished || skipping) { done(); return; }
+          const style = seat.judge.voice || {};
+          const line = new SpeechSynthesisUtterance(sentence);
+          const picked = !useDefaultVoice ? voiceFor.get(seat) : null;
+          if (picked && !brokenVoices.has(picked.voiceURI || picked.name)) {
+            line.voice = picked;
+            line.lang = picked.lang || 'en-US';
+          } else {
+            line.lang = style.accent || SEAT_ACCENTS[seat.index % SEAT_ACCENTS.length] || 'en-US';
+          }
+          line.pitch = style.pitch || [0.95, 1.0, 1.08][seat.index % 3];
+          line.rate = style.rate || [1.05, 0.97, 1.1][seat.index % 3];
+
+          let started = false;
+          const handleFailure = (reason) => {
+            if (finished || skipping) return;
+            clearTimeout(startWatchdog);
+            clearInterval(keepalive);
+            if (reason === 'canceled' || reason === 'interrupted') {
+              done();
+              return;
+            }
+            if (picked && !useDefaultVoice) {
+              brokenVoices.add(picked.voiceURI || picked.name);
+              loadVoices();
+              try { speechSynthesis.cancel(); } catch {}
+              speakAttempt(true);
+            } else {
+              fallbackType();
+            }
+          };
+
+          // Some voices say exactly which word they are on. Others do not, so
+          // the words also move along by time, at the voice's speed.
+          line.onboundary = (e) => {
+            if (e.name && e.name !== 'word') return;
+            show(sentence.slice(0, e.charIndex).split(/\s+/).filter(Boolean).length + 1);
+          };
+          line.onstart = () => {
+            started = true;
+            clearTimeout(startWatchdog);
+            startMouth(seat);
+            const msPerWord = 330 / line.rate;
+            typing = setInterval(() => { if (shown < words.length - 1) show(shown + 1); }, msPerWord);
+            keepalive = setInterval(() => {
+              if (speechSynthesis.paused) speechSynthesis.resume();
+            }, 1500);
+          };
+          line.onend = done;
+          line.onerror = (e) => handleFailure(e && e.error);
+
+          clearTimeout(startWatchdog);
+          startWatchdog = setTimeout(() => {
+            if (!started && !finished && !skipping) {
+              handleFailure('timeout');
+            }
+          }, 1800);
+
+          // Never wait for ever, in case the browser forgets to say it finished.
+          clearTimeout(safety);
+          safety = setTimeout(done, 2500 + sentence.length * 110);
+
+          try {
+            if (speechSynthesis.paused) speechSynthesis.resume();
+            speechSynthesis.speak(line);
+          } catch {
+            fallbackType();
+          }
         };
-        line.onstart = () => {
-          startMouth(seat);
-          const msPerWord = 330 / line.rate;
-          typing = setInterval(() => { if (shown < words.length - 1) show(shown + 1); }, msPerWord);
-        };
-        line.onend = done;
-        line.onerror = done;
-        // Never wait for ever, in case the browser forgets to say it finished.
-        var safety = setTimeout(done, 2500 + sentence.length * 110);
-        speechSynthesis.speak(line);
+
+        speakAttempt(false);
       });
     }
 
@@ -864,8 +952,11 @@
         return;
       }
 
-      if (canSpeak) speechSynthesis.cancel();
+      if (canSpeak && (speechSynthesis.speaking || speechSynthesis.pending)) {
+        speechSynthesis.cancel();
+      }
       skipping = Boolean(options.skipSpeaking);
+      if (!skipping) unlockSpeech();
       showError('');
       clearStage();
       sendBtn.disabled = true;
@@ -883,7 +974,7 @@
         // A page opened straight from a file, or from GitHub Pages, has no
         // server behind it. Say that plainly rather than showing an error code.
         if (res.status === 404 || res.status === 405) {
-          throw new Error('There is no server running behind this page, so there is nobody to ask. Start it with the command in the README.');
+          throw new Error('There is no live server behind this static page. Import this repo into Google AI Studio and link your own Gemini API key to judge custom submissions.');
         }
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Something went wrong.');
@@ -897,7 +988,7 @@
         clearStage();
         const offline = err instanceof TypeError; // fetch could not reach anything at all
         showError(offline
-          ? 'There is no server running behind this page, so there is nobody to ask. Start it with the command in the README.'
+          ? 'There is no live server behind this page. Import this repo into Google AI Studio and link your own Gemini API key to judge custom submissions.'
           : err.message);
       } finally {
         sendBtn.disabled = false;
